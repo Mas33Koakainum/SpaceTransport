@@ -26,6 +26,7 @@ public class NetworkMouseLook : NetworkBehaviour
     private float lastSentYaw = 0f;
     private bool inputActive = false;
     private bool cameraEnabled = true;
+    private AudioListener localAudioListener;
 
     void Awake()
     {
@@ -36,12 +37,13 @@ public class NetworkMouseLook : NetworkBehaviour
     {
         base.OnNetworkSpawn();
 
-        // Zawsze ukryj menu na starcie – dla każdego gracza niezależnie
         if (pauseMenuCanvas != null)
             pauseMenuCanvas.SetActive(false);
 
         if (IsOwner)
         {
+            ConfigureAudioListener();
+
             input.Player.Look.performed += OnLookPerformed;
             input.Player.Look.canceled += OnLookCanceled;
             input.Enable();
@@ -49,14 +51,11 @@ public class NetworkMouseLook : NetworkBehaviour
 
             SetCursorLocked(true);
 
-            // ── KLUCZOWA POPRAWKA ──────────────────────────────────────────────
-            // Canvas w trybie Screen Space - Overlay renderuje się u WSZYSTKICH.
-            // Przestawiamy go na Screen Space - Camera i podpinamy kamerę
-            // lokalnego gracza – dzięki temu widzi go tylko właściciel prefaba.
             if (pauseMenuCanvas != null && cameraHolder != null)
             {
-                var canvas = pauseMenuCanvas.GetComponent<Canvas>();
-                var cam = cameraHolder.GetComponentInChildren<Camera>();
+                Canvas canvas = pauseMenuCanvas.GetComponent<Canvas>();
+                Camera cam = cameraHolder.GetComponentInChildren<Camera>(true);
+
                 if (canvas != null && cam != null)
                 {
                     canvas.renderMode = RenderMode.ScreenSpaceCamera;
@@ -64,7 +63,6 @@ public class NetworkMouseLook : NetworkBehaviour
                     canvas.planeDistance = 1f;
                 }
             }
-            // ──────────────────────────────────────────────────────────────────
 
             lastSentYaw = transform.eulerAngles.y;
             yawRotation.OnValueChanged += OnYawVariableChanged;
@@ -72,21 +70,15 @@ public class NetworkMouseLook : NetworkBehaviour
         }
         else
         {
-            // Wyłącz kamerę i AudioListener u nie-właścicieli
             if (cameraHolder != null)
             {
-                if (cameraHolder.TryGetComponent<Camera>(out var cam))
-                    cam.enabled = false;
+                Camera camera = cameraHolder.GetComponentInChildren<Camera>(true);
 
-                var camChild = cameraHolder.GetComponentInChildren<Camera>();
-                if (camChild != null) camChild.enabled = false;
-
-                if (cameraHolder.TryGetComponent<AudioListener>(out var al))
-                    al.enabled = false;
-
-                var alChild = cameraHolder.GetComponentInChildren<AudioListener>();
-                if (alChild != null) alChild.enabled = false;
+                if (camera != null)
+                    camera.enabled = false;
             }
+
+            DisableAudioListenersOnRemotePlayer();
         }
     }
 
@@ -134,10 +126,15 @@ public class NetworkMouseLook : NetworkBehaviour
         if (!IsOwner)
         {
             float smoothedYaw = Mathf.LerpAngle(
-                transform.eulerAngles.y, yawRotation.Value, Time.deltaTime * remoteLerpSpeed);
+                transform.eulerAngles.y,
+                yawRotation.Value,
+                Time.deltaTime * remoteLerpSpeed);
+
             transform.rotation = Quaternion.Euler(0f, smoothedYaw, 0f);
             return;
         }
+
+        ConfigureAudioListener();
 
         if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
         {
@@ -222,4 +219,43 @@ public class NetworkMouseLook : NetworkBehaviour
     }
 
     private void OnYawVariableChanged(float previous, float current) { }
+
+    private void ConfigureAudioListener()
+    {
+        Camera localCamera = cameraHolder != null
+            ? cameraHolder.GetComponentInChildren<Camera>(true)
+            : Camera.main;
+
+        if (localCamera == null)
+        {
+            Debug.LogError("NetworkMouseLook: nie znaleziono lokalnej kamery.");
+            return;
+        }
+
+        localAudioListener = localCamera.GetComponent<AudioListener>();
+
+        if (localAudioListener == null)
+            localAudioListener = localCamera.gameObject.AddComponent<AudioListener>();
+
+        AudioListener[] listeners = FindObjectsByType<AudioListener>(
+            FindObjectsInactive.Include,
+            FindObjectsSortMode.None);
+
+        foreach (AudioListener listener in listeners)
+            listener.enabled = listener == localAudioListener;
+
+        localAudioListener.enabled = true;
+    }
+
+    private void DisableAudioListenersOnRemotePlayer()
+    {
+        if (cameraHolder == null)
+            return;
+
+        AudioListener[] listeners =
+            cameraHolder.GetComponentsInChildren<AudioListener>(true);
+
+        foreach (AudioListener listener in listeners)
+            listener.enabled = false;
+    }
 }

@@ -25,7 +25,6 @@ public sealed class WireConnectionMinigame : MonoBehaviour
     private const float CompletionCloseDelay = 2f;
 
     [SerializeField] private Key openKey = Key.F3;
-    [SerializeField] private bool showOnStart = false;
 
     private readonly bool[] connected = new bool[5];
     private readonly List<RectTransform> targetRects = new List<RectTransform>();

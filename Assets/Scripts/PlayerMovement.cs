@@ -1,5 +1,6 @@
-﻿using UnityEngine;
+﻿using System.Collections.Generic;
 using Unity.Netcode;
+using UnityEngine;
 using UnityEngine.InputSystem;
 
 [RequireComponent(typeof(Rigidbody))]
@@ -18,9 +19,15 @@ public class NetworkPlayerController : NetworkBehaviour
     private Vector2 serverMoveInput = Vector2.zero;
     private bool serverJumpRequested = false;
 
+    private readonly HashSet<int> groundContacts = new();
+
     [Header("References")]
     public Transform visual;        // obiekt Visual / model gracza + CameraHolder
     public Transform cameraHolder;  // kamera do pitch
+
+    [Header("Jump")]
+    [SerializeField] private float groundCheckDistance = 0.25f;
+    [SerializeField] private LayerMask groundLayers = ~0;
 
     private void Awake()
     {
@@ -30,18 +37,29 @@ public class NetworkPlayerController : NetworkBehaviour
 
     public override void OnNetworkSpawn()
     {
+        if (!IsOwner)
+            return;
+
+    }
+
+    public override void OnNetworkDespawn()
+    {
         if (IsOwner)
         {
-            input.Enable();
-            input.Player.Jump.performed += ctx => jumpPressed = true;
+
         }
+    }
+
+    private void OnJumpPerformed(InputAction.CallbackContext context)
+    {
+        jumpPressed = true;
     }
 
     private void Update()
     {
-        if (!IsOwner) return;
+        if (!IsOwner)
+            return;
 
-        // While typing in chat, prevent keyboard input from moving or jumping the player.
         if (SpaceTransportChat.IsChatOpen)
         {
             moveInput = Vector2.zero;
@@ -52,10 +70,13 @@ public class NetworkPlayerController : NetworkBehaviour
 
         ReadMovement();
 
-        // Wysyłamy input do serwera (tylko zapisuje stan po stronie serwera)
+        if (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame)
+        {
+            jumpPressed = true;
+        }
+
         SubmitInputServerRpc(moveInput, jumpPressed);
 
-        // lokalnie resetujemy sygnał skoku - serwer obsłuży jego wykonanie
         jumpPressed = false;
     }
 
@@ -90,9 +111,9 @@ public class NetworkPlayerController : NetworkBehaviour
     // FixedUpdate uruchamiany zgodnie z pętlą fizyki — daje stabilny, niezależny od FPS ruch
     private void FixedUpdate()
     {
-        if (!IsServer) return; // authoritative movement tylko na serwerze
+        if (!IsServer)
+            return;
 
-        // jeśli brak referencji visual, nie próbujemy obracać kierunku
         if (serverMoveInput != Vector2.zero && visual != null)
         {
             Vector3 forward = visual.forward;
@@ -103,14 +124,18 @@ public class NetworkPlayerController : NetworkBehaviour
             right.y = 0f;
             right.Normalize();
 
-            Vector3 moveDir = (forward * serverMoveInput.y + right * serverMoveInput.x).normalized;
+            Vector3 moveDir =
+                (forward * serverMoveInput.y + right * serverMoveInput.x).normalized;
+
             ApplyMovement(moveDir, Time.fixedDeltaTime);
         }
 
         if (serverJumpRequested)
         {
-            Jump();
             serverJumpRequested = false;
+
+            if (groundContacts.Count > 0)
+                Jump();
         }
     }
 
@@ -121,9 +146,73 @@ public class NetworkPlayerController : NetworkBehaviour
         rb.MovePosition(rb.position + moveDir * moveSpeed * deltaTime);
     }
 
+    private bool IsGrounded()
+    {
+        Collider playerCollider = GetComponentInChildren<Collider>();
+
+        if (playerCollider == null)
+        {
+            Debug.LogWarning("Gracz nie ma Collidera.");
+            return false;
+        }
+
+        Bounds bounds = playerCollider.bounds;
+
+        Vector3 origin = bounds.center;
+        float distance = bounds.extents.y + groundCheckDistance;
+
+        bool grounded = Physics.Raycast(
+            origin,
+            Vector3.down,
+            distance,
+            ~0,
+            QueryTriggerInteraction.Ignore);
+
+        Debug.DrawRay(
+            origin,
+            Vector3.down * distance,
+            grounded ? Color.green : Color.red);
+
+        return grounded;
+    }
+
     private void Jump()
     {
-        // skok używa ForceMode.Impulse — jest poprawnie aplikowany w FixedUpdate (serwer)
+        Vector3 velocity = rb.linearVelocity;
+        velocity.y = 0f;
+        rb.linearVelocity = velocity;
+
         rb.AddForce(Vector3.up * jumpForce, ForceMode.Impulse);
+    }
+
+    private void OnCollisionStay(Collision collision)
+    {
+        if (!IsServer)
+            return;
+
+        if (!IsGroundLayer(collision.gameObject.layer))
+            return;
+
+        foreach (ContactPoint contact in collision.contacts)
+        {
+            if (contact.normal.y > 0.5f)
+            {
+                groundContacts.Add(collision.collider.GetInstanceID());
+                return;
+            }
+        }
+    }
+
+    private void OnCollisionExit(Collision collision)
+    {
+        if (!IsServer)
+            return;
+
+        groundContacts.Remove(collision.collider.GetInstanceID());
+    }
+
+    private bool IsGroundLayer(int layer)
+    {
+        return (groundLayers.value & (1 << layer)) != 0;
     }
 }
