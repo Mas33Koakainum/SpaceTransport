@@ -38,21 +38,23 @@ public class Interactable : NetworkBehaviour
         if (!IsSpawned)
             return;
 
-        if (WireConnectionMinigame.IsOpen)
+        if (WireConnectionMinigame.IsOpen || SimonMinigame.IsOpen || CodeLockMinigame.IsOpen)
             return;
 
         Debug.Log($"Interakcja z obiektem: {gameObject.name}");
 
         onInteraction?.Invoke();
 
-        WireConnectionMinigame.OpenFor(this);
+        int game = Random.Range(0, 3);
+        if (game == 0) WireConnectionMinigame.OpenFor(this);
+        else if (game == 1) SimonMinigame.OpenFor(this);
+        else CodeLockMinigame.OpenFor(this);
     }
 
     public void CompleteInteraction()
     {
         if (!IsSpawned)
             return;
-        if (WireConnectionMinigame.IsOpen)
         RemoveForEveryoneRpc();
     }
 
