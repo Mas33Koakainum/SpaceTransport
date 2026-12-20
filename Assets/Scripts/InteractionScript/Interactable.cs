@@ -38,9 +38,21 @@ public class Interactable : NetworkBehaviour
         if (!IsSpawned)
             return;
 
+        if (WireConnectionMinigame.IsOpen)
+            return;
+
         Debug.Log($"Interakcja z obiektem: {gameObject.name}");
 
         onInteraction?.Invoke();
+
+        WireConnectionMinigame.OpenFor(this);
+    }
+
+    public void CompleteInteraction()
+    {
+        if (!IsSpawned)
+            return;
+        if (WireConnectionMinigame.IsOpen)
         RemoveForEveryoneRpc();
     }
 

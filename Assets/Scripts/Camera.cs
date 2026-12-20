@@ -134,6 +134,12 @@ public class NetworkMouseLook : NetworkBehaviour
             return;
         }
 
+        if (WireConnectionMinigame.IsOpen)
+        {
+            lookInput = Vector2.zero;
+            return;
+        }
+
         ConfigureAudioListener();
 
         if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
@@ -149,6 +155,12 @@ public class NetworkMouseLook : NetworkBehaviour
 
 
         if (!cameraEnabled)
+        {
+            lookInput = Vector2.zero;
+            return;
+        }
+
+        if (WireConnectionMinigame.IsOpen)
         {
             lookInput = Vector2.zero;
             return;

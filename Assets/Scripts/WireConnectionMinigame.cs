@@ -30,6 +30,7 @@ public sealed class WireConnectionMinigame : MonoBehaviour
     private readonly List<RectTransform> targetRects = new List<RectTransform>();
     private readonly List<int> targetColors = new List<int>();
     private readonly List<RectTransform> wireRects = new List<RectTransform>();
+    private readonly Color[] taskColors = new Color[5];
 
     private Canvas canvas;
     private RectTransform board;
@@ -41,6 +42,8 @@ public sealed class WireConnectionMinigame : MonoBehaviour
     private bool isOpen;
     private CursorLockMode previousCursorLockState;
     private bool previousCursorVisible;
+
+    private Interactable activeInteractable;
 
     public static bool IsOpen =>
         instance != null && instance.isOpen;
@@ -71,11 +74,17 @@ public sealed class WireConnectionMinigame : MonoBehaviour
     private void Update()
     {
         Keyboard keyboard = Keyboard.current;
-        if (keyboard != null && keyboard[openKey].wasPressedThisFrame)
-            SetOpen(!isOpen);
+
+        if (keyboard != null && keyboard.f3Key.wasPressedThisFrame && isOpen)
+            SetOpen(false);
 
         if (activeDrag >= 0 && previewLine != null && Mouse.current != null)
-            UpdateLine(previewLine, GetEndpointPoint(activeDrag, true), GetBoardPoint(Mouse.current.position.ReadValue()));
+        {
+            UpdateLine(
+                previewLine,
+                GetEndpointPoint(activeDrag, true),
+                GetBoardPoint(Mouse.current.position.ReadValue()));
+        }
     }
 
     private void OnDestroy()
@@ -171,6 +180,8 @@ public sealed class WireConnectionMinigame : MonoBehaviour
 
     private void BuildEndpoints()
     {
+        ShuffleTaskColors();
+
         int[] shuffled = { 0, 1, 2, 3, 4 };
         for (int i = shuffled.Length - 1; i > 0; i--)
         {
@@ -181,11 +192,11 @@ public sealed class WireConnectionMinigame : MonoBehaviour
         for (int i = 0; i < 5; i++)
         {
             float y = -190f - i * 82f;
-            CreateEndpoint("INPUT " + i, i, true, WireColors[i],
+            CreateEndpoint("INPUT " + i, i, true, taskColors[i],
                 new Vector2(0, 1), new Vector2(0, 1), new Vector2(155, y));
 
             int colorIndex = shuffled[i];
-            RectTransform target = CreateEndpoint("OUTPUT " + i, colorIndex, false, WireColors[colorIndex],
+            RectTransform target = CreateEndpoint("OUTPUT " + i, colorIndex, false, taskColors[colorIndex],
                 new Vector2(1, 1), new Vector2(1, 1), new Vector2(-155, y));
             targetRects.Add(target);
             targetColors.Add(colorIndex);
@@ -226,7 +237,7 @@ public sealed class WireConnectionMinigame : MonoBehaviour
     {
         if (!isOpen || connected[colorIndex]) return;
         activeDrag = colorIndex;
-        previewLine = CreateLine("Wire Preview", WireColors[colorIndex], 9);
+        previewLine = CreateLine("Wire Preview", taskColors[colorIndex], 9);
         UpdateLine(previewLine, GetBoardPoint(pointerPosition), GetEndpointPoint(colorIndex, true));
         statusText.text = "PRZECIĄGNIJ PRZEWÓD DO PASUJĄCEGO KOLORU";
         statusText.color = Color.white;
@@ -259,16 +270,16 @@ public sealed class WireConnectionMinigame : MonoBehaviour
         if (matchedTarget >= 0 && targetColors[matchedTarget] == color && !connected[color])
         {
             connected[color] = true;
-            RectTransform line = CreateLine("Connected Wire " + color, WireColors[color], 9);
+            RectTransform line = CreateLine("Connected Wire " + color, taskColors[color], 9);
             UpdateLine(line, GetEndpointPoint(color, true), GetTargetPoint(matchedTarget));
             wireRects.Add(line);
-            statusText.text = "DOBRZE! PRZEWÓD PODŁĄCZONY.";
+            statusText.text = "DOBRZE! PRZEWOD PODLACZONY.";
             statusText.color = new Color(0.35f, 1f, 0.58f);
             UpdateProgress();
         }
         else
         {
-            statusText.text = matchedTarget < 0 ? "NIE PODŁĄCZONE. SPRÓBUJ PONOWNIE." : "ZŁY KOLOR! SPRÓBUJ PONOWNIE.";
+            statusText.text = matchedTarget < 0 ? "NIE PODLACZONE. SPRÓBUJ PONOWNIE." : "ZLY KOLOR! SPRÓBUJ PONOWNIE.";
             statusText.color = new Color(1f, 0.42f, 0.38f);
         }
     }
@@ -283,15 +294,15 @@ public sealed class WireConnectionMinigame : MonoBehaviour
                 count++;
         }
 
-        progressText.text = "POŁĄCZONO: " + count + " / 5";
+        progressText.text = "POŁACZONE: " + count + " / 5";
 
         if (count == 5)
         {
             statusText.text = "ZASILANIE PRZYWRÓCONE! ZADANIE WYKONANE.";
             statusText.color = new Color(0.35f, 1f, 0.58f);
 
-            CancelInvoke(nameof(CloseAfterCompletion));
-            Invoke(nameof(CloseAfterCompletion), CompletionCloseDelay);
+            CancelInvoke(nameof(CompleteTask));
+            Invoke(nameof(CompleteTask), CompletionCloseDelay);
         }
     }
 
@@ -348,7 +359,7 @@ public sealed class WireConnectionMinigame : MonoBehaviour
 
     private void SetOpen(bool value)
     {
-        CancelInvoke(nameof(CloseAfterCompletion));
+        CancelInvoke(nameof(CompleteTask));
 
         if (value == isOpen)
             return;
@@ -397,6 +408,49 @@ public sealed class WireConnectionMinigame : MonoBehaviour
         wireRects.Clear();
         UpdateProgress();
         statusText.text = "PODŁĄCZ PRZEWODY W ODPOWIEDNICH KOLORACH.";
+    }
+
+    private void ShuffleTaskColors()
+    {
+        for (int i = 0; i < WireColors.Length; i++)
+            taskColors[i] = WireColors[i];
+
+        for (int i = taskColors.Length - 1; i > 0; i--)
+        {
+            int j = Random.Range(0, i + 1);
+
+            Color temporary = taskColors[i];
+            taskColors[i] = taskColors[j];
+            taskColors[j] = temporary;
+        }
+    }
+
+    public static void OpenFor(Interactable target)
+    {
+        if (instance == null || target == null)
+            return;
+
+        instance.OpenTask(target);
+    }
+
+    private void OpenTask(Interactable target)
+    {
+        activeInteractable = target;
+
+        ResetTask();
+        SetOpen(true);
+    }
+
+    private void CompleteTask()
+    {
+        if (activeInteractable != null)
+        {
+            Interactable completedInteractable = activeInteractable;
+            activeInteractable = null;
+            completedInteractable.CompleteInteraction();
+        }
+
+        SetOpen(false);
     }
 
     private static GameObject CreateUIObject(string objectName, Transform parent)
