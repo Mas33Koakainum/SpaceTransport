@@ -6,7 +6,15 @@ using UnityEngine.InputSystem;
 [RequireComponent(typeof(NetworkObject))]
 public class Interactable : NetworkBehaviour
 {
+    public enum MinigameType
+    {
+        WireConnection,
+        SimonSequence,
+        CodeLock
+    }
+
     [SerializeField] private float interactionDistance = 3f;
+    [SerializeField] private MinigameType minigameType = MinigameType.WireConnection;
 
     private Outline outline;
 
@@ -45,10 +53,18 @@ public class Interactable : NetworkBehaviour
 
         onInteraction?.Invoke();
 
-        int game = Random.Range(0, 3);
-        if (game == 0) WireConnectionMinigame.OpenFor(this);
-        else if (game == 1) SimonMinigame.OpenFor(this);
-        else CodeLockMinigame.OpenFor(this);
+        switch (minigameType)
+        {
+            case MinigameType.SimonSequence:
+                SimonMinigame.OpenFor(this);
+                break;
+            case MinigameType.CodeLock:
+                CodeLockMinigame.OpenFor(this);
+                break;
+            default:
+                WireConnectionMinigame.OpenFor(this);
+                break;
+        }
     }
 
     public void CompleteInteraction()
