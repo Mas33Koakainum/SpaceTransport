@@ -75,7 +75,7 @@ public sealed class WireConnectionMinigame : MonoBehaviour
     {
         Keyboard keyboard = Keyboard.current;
 
-        if (keyboard != null && keyboard.f3Key.wasPressedThisFrame && isOpen)
+        if (keyboard != null && keyboard[openKey].wasPressedThisFrame && isOpen)
             SetOpen(false);
 
         if (activeDrag >= 0 && previewLine != null && Mouse.current != null)

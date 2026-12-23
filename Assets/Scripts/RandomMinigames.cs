@@ -14,6 +14,7 @@ public abstract class RandomTaskMinigame : MonoBehaviour
     protected TMP_Text status;
     protected Interactable target;
     protected bool isOpen;
+    private bool completionQueued;
     private bool previousCursorVisible;
     private CursorLockMode previousCursorLock;
 
@@ -41,9 +42,11 @@ public abstract class RandomTaskMinigame : MonoBehaviour
 
     protected abstract void BuildControls(Transform board);
     protected abstract void NewRound();
-    protected void OpenTask(Interactable value) { target = value; NewRound(); SetOpen(true); }
+    protected void OpenTask(Interactable value) { completionQueued = false; target = value; NewRound(); SetOpen(true); }
     protected void Win(string message)
     {
+        if (completionQueued) return;
+        completionQueued = true;
         status.text = message; status.color = new Color(.35f, 1f, .58f);
         StartCoroutine(Finish());
     }
